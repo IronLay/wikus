@@ -1,3 +1,5 @@
+import re
+import ssl
 from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
@@ -15,12 +17,31 @@ class Base(DeclarativeBase):
     pass
 
 
+def _prepare_db_url(url: str) -> str:
+    """
+    asyncpg does not accept 'sslmode' kwarg; we strip it here and pass SSL
+    via connect_args instead. Also normalizes query separators.
+    """
+    if "sslmode=" in url:
+        url = re.sub(r"([?&])sslmode=[^&]*", r"\1", url)
+        url = url.replace("?&", "?").rstrip("?").rstrip("&")
+    return url
+
+
+def _build_ssl_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 engine: AsyncEngine = create_async_engine(
-    settings.DATABASE_URL,
+    _prepare_db_url(settings.DATABASE_URL),
     echo=False,
     pool_pre_ping=True,
     pool_size=5,
     max_overflow=10,
+    connect_args={"ssl": _build_ssl_context()},
 )
 
 AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
